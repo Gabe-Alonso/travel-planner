@@ -2,7 +2,7 @@
 import { useCallback, useId, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { Avatar, displayName } from "@/components/Avatar";
+import { Avatar, AvatarStack, displayName } from "@/components/Avatar";
 import { Thumb } from "@/components/Thumb";
 import { Toast } from "@/components/Toast";
 import { CURRENCIES, formatMoney, priceBreakdown, priceOf, type PriceBasis } from "@/lib/pricing";
@@ -315,7 +315,10 @@ export function LinkBoard({
   );
 }
 
-/** Upvote toggle with a popup listing who upvoted, shown on hover or keyboard focus. */
+/**
+ * Upvote toggle that also shows who upvoted: a popup on hover or keyboard focus, or
+ * their pictures beside the button on touchscreens, which can't hover.
+ */
 function UpvoteButton({
   itemName,
   voters,
@@ -331,7 +334,12 @@ function UpvoteButton({
   const upvoted = voters.some((v) => v.id === userId);
 
   return (
-    <div className="group/upvote relative ml-auto shrink-0">
+    <div className="group/upvote relative ml-auto flex shrink-0 items-center gap-2">
+      {voters.length > 0 && (
+        <div className="hidden [@media(hover:none)]:block" aria-hidden>
+          <AvatarStack profiles={voters.map((v) => v.profile)} size={24} max={3} />
+        </div>
+      )}
       <button
         type="button"
         onClick={onToggle}
