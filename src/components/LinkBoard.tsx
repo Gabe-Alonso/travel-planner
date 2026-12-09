@@ -7,7 +7,7 @@ import { Thumb } from "@/components/Thumb";
 import { Toast } from "@/components/Toast";
 import { CURRENCIES, formatMoney, priceBreakdown, priceOf, type PriceBasis } from "@/lib/pricing";
 import { errorMessage, hostnameOf } from "@/lib/utils";
-import type { LinkItem, LinkPreview, Member, Upvote } from "@/lib/types";
+import type { LinkItem, LinkPreview, Member, Profile, Upvote } from "@/lib/types";
 
 type Kind = "places" | "housing";
 
@@ -192,7 +192,6 @@ export function LinkBoard({
             );
           }
           const voters = votersByItem.get(item.id) ?? [];
-          const upvoted = voters.includes(userId);
           const price = kind === "housing" ? priceOf(item) : null;
           const nights = item.nights ?? tripNights;
           const cost = price && priceBreakdown(price, nights, voterCount);
@@ -300,25 +299,72 @@ export function LinkBoard({
                   <span className="min-w-0 truncate">
                     Added by {item.added_by === userId ? "you" : displayName(adder)}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => toggleUpvote(item)}
-                    aria-pressed={upvoted}
-                    aria-label={`Upvote ${item.name}, ${voters.length} so far`}
-                    title={
-                      voters.length
-                        ? `Upvoted by ${voters.map((id) => (id === userId ? "you" : displayName(profileById.get(id)))).join(", ")}`
-                        : "Be the first to upvote"
-                    }
-                    className={`btn ml-auto shrink-0 px-3 py-1.5 tabular-nums ${upvoted ? "btn-primary" : "btn-secondary"}`}
-                  >
-                    <span aria-hidden>▲</span> {voters.length}
-                  </button>
+                  <UpvoteButton
+                    itemName={item.name}
+                    voters={voters.map((id) => ({ id, profile: profileById.get(id) ?? null }))}
+                    userId={userId}
+                    onToggle={() => toggleUpvote(item)}
+                  />
                 </div>
               </div>
             </article>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+/** Upvote toggle with a popup listing who upvoted, shown on hover or keyboard focus. */
+function UpvoteButton({
+  itemName,
+  voters,
+  userId,
+  onToggle,
+}: {
+  itemName: string;
+  voters: { id: string; profile: Profile | null }[];
+  userId: string;
+  onToggle: () => void;
+}) {
+  const popupId = useId();
+  const upvoted = voters.some((v) => v.id === userId);
+
+  return (
+    <div className="group/upvote relative ml-auto shrink-0">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-pressed={upvoted}
+        aria-label={`Upvote ${itemName}, ${voters.length} so far`}
+        aria-describedby={popupId}
+        className={`btn px-3 py-1.5 tabular-nums ${upvoted ? "btn-primary" : "btn-secondary"}`}
+      >
+        <span aria-hidden>▲</span> {voters.length}
+      </button>
+      {/* Bottom padding, not margin, so the pointer can cross into the popup without it closing */}
+      <div
+        id={popupId}
+        role="tooltip"
+        className="invisible absolute bottom-full right-0 z-10 w-max pb-2 opacity-0 transition-opacity group-hover/upvote:visible group-hover/upvote:opacity-100 group-has-focus-visible/upvote:visible group-has-focus-visible/upvote:opacity-100"
+      >
+        <div className="max-h-44 max-w-56 overflow-y-auto rounded-xl border border-stone-200 bg-surface px-3 py-2 text-sm text-stone-900 shadow-lg">
+          {voters.length === 0 ? (
+            <p>No upvotes yet</p>
+          ) : (
+            <>
+              <p className="mb-1.5 text-xs text-stone-500">Upvoted by</p>
+              <ul className="space-y-1.5">
+                {voters.map((v) => (
+                  <li key={v.id} className="flex items-center gap-2">
+                    <Avatar profile={v.profile} size={24} />
+                    <span className="truncate">{v.id === userId ? "You" : displayName(v.profile)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
