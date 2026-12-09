@@ -2,16 +2,17 @@ import { getDecidedDestination, getTripContext } from "@/lib/data";
 import { LinkBoard } from "@/components/LinkBoard";
 import { nightsBetween } from "@/lib/pricing";
 import { placeLabel } from "@/lib/utils";
-import type { LinkItem } from "@/lib/types";
+import type { LinkItem, Upvote } from "@/lib/types";
 
 export const metadata = { title: "Housing – Wayfarers" };
 
 export default async function HousingPage({ params }: PageProps<"/trips/[tripId]/housing">) {
   const { tripId } = await params;
   const { supabase, user, trip, members, isLeader } = await getTripContext(tripId);
-  const [destination, { data: items }, { data: votes }] = await Promise.all([
+  const [destination, { data: items }, { data: upvotes }, { data: votes }] = await Promise.all([
     getDecidedDestination(tripId, trip.decided_destination_id),
     supabase.from("housing").select("*").eq("trip_id", tripId).order("created_at", { ascending: false }),
+    supabase.from("housing_upvotes").select("item_id, user_id").eq("trip_id", tripId),
     supabase.from("votes").select("user_id").eq("trip_id", tripId),
   ]);
   // People who voted and are still on the trip (someone can have several votes)
@@ -36,6 +37,7 @@ export default async function HousingPage({ params }: PageProps<"/trips/[tripId]
         isLeader={isLeader}
         members={members}
         items={(items ?? []) as LinkItem[]}
+        upvotes={(upvotes ?? []) as Upvote[]}
         destinationLabel={destination ? placeLabel(destination) : null}
         tripNights={nightsBetween(trip.start_date, trip.end_date)}
         voterCount={voterCount}

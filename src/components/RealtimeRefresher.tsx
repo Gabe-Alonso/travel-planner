@@ -15,7 +15,7 @@ export function RealtimeRefresher({ tripId }: { tripId: string }) {
       t = setTimeout(() => router.refresh(), 300);
     };
     const channel = supabase.channel(`trip-${tripId}`);
-    for (const table of ["votes", "destinations", "places", "housing", "trip_members"]) {
+    for (const table of ["votes", "destinations", "places", "housing", "place_upvotes", "housing_upvotes", "trip_members"]) {
       channel.on("postgres_changes", { event: "*", schema: "public", table, filter: `trip_id=eq.${tripId}` }, refresh);
     }
     channel.on("postgres_changes", { event: "*", schema: "public", table: "trips", filter: `id=eq.${tripId}` }, refresh);

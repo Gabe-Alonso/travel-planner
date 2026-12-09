@@ -1,14 +1,17 @@
 "use client";
-import { useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Avatar, displayName } from "@/components/Avatar";
 import { Thumb } from "@/components/Thumb";
+import { Toast } from "@/components/Toast";
 import { CURRENCIES, formatMoney, priceBreakdown, priceOf, type PriceBasis } from "@/lib/pricing";
 import { errorMessage, hostnameOf } from "@/lib/utils";
-import type { LinkItem, LinkPreview, Member } from "@/lib/types";
+import type { LinkItem, LinkPreview, Member, Upvote } from "@/lib/types";
 
 type Kind = "places" | "housing";
+
+const UPVOTE_TABLE = { places: "place_upvotes", housing: "housing_upvotes" } as const;
 
 export const PLACE_CATEGORIES = [
   "🍽️ Food & drink",
@@ -31,6 +34,7 @@ export function LinkBoard({
   isLeader,
   members,
   items,
+  upvotes,
   destinationLabel,
   tripNights = null,
   voterCount = 0,
@@ -41,6 +45,7 @@ export function LinkBoard({
   isLeader: boolean;
   members: Member[];
   items: LinkItem[];
+  upvotes: Upvote[];
   destinationLabel: string | null;
   /** Housing only: nights between the trip's dates, used when a listing doesn't set its own */
   tripNights?: number | null;
@@ -52,14 +57,59 @@ export function LinkBoard({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [filter, setFilter] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const dismissError = useCallback(() => setError(null), []);
   const profileById = useMemo(() => new Map(members.map((m) => [m.user_id, m.profile])), [members]);
+
+  const [, startTransition] = useTransition();
+  const savingUpvotes = useRef(new Set<string>());
+  const [optimisticUpvotes, toggleOptimistic] = useOptimistic(upvotes, (state: Upvote[], itemId: string) => {
+    const others = state.filter((u) => u.item_id !== itemId || u.user_id !== userId);
+    return others.length < state.length ? others : [...state, { item_id: itemId, user_id: userId }];
+  });
+  const votersByItem = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const u of optimisticUpvotes) {
+      // Upvotes from people who have left the trip don't count
+      if (profileById.has(u.user_id)) map.set(u.item_id, [...(map.get(u.item_id) ?? []), u.user_id]);
+    }
+    return map;
+  }, [optimisticUpvotes, profileById]);
 
   const noun = kind === "places" ? "place" : "stay";
   const categoriesInUse = useMemo(
     () => PLACE_CATEGORIES.filter((c) => items.some((i) => i.category === c)),
     [items],
   );
-  const shown = filter ? items.filter((i) => i.category === filter) : items;
+  // Most upvotes first. Items arrive newest first and the sort is stable, so ties stay newest first.
+  const upvoteCount = (item: LinkItem) => votersByItem.get(item.id)?.length ?? 0;
+  const shown = items
+    .filter((i) => !filter || i.category === filter)
+    .sort((a, b) => upvoteCount(b) - upvoteCount(a));
+
+  function toggleUpvote(item: LinkItem) {
+    // Ignore taps while the previous one is still saving, so they can't arrive out of order
+    if (savingUpvotes.current.has(item.id)) return;
+    savingUpvotes.current.add(item.id);
+    const removing = votersByItem.get(item.id)?.includes(userId) ?? false;
+    setError(null);
+    startTransition(async () => {
+      toggleOptimistic(item.id);
+      const table = createClient().from(UPVOTE_TABLE[kind]);
+      const { error } = removing
+        ? await table.delete().eq("trip_id", tripId).eq("item_id", item.id).eq("user_id", userId)
+        : await table.insert({ trip_id: tripId, item_id: item.id, user_id: userId });
+      savingUpvotes.current.delete(item.id);
+      // 23505: already upvoted from another tab or device, which is what they wanted anyway
+      if (error && error.code !== "23505") {
+        setError(
+          error.code === "PGRST205"
+            ? "Upvotes need a quick database update first: run supabase/migrations/004_upvotes.sql in Supabase."
+            : errorMessage(error),
+        );
+      }
+      router.refresh();
+    });
+  }
 
   async function remove(item: LinkItem) {
     if (!confirm(`Remove "${item.name}"?`)) return;
@@ -114,7 +164,7 @@ export function LinkBoard({
         />
       )}
 
-      {error && <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {error && <Toast message={error} onDismiss={dismissError} />}
 
       {items.length === 0 && !showForm && (
         <div className="card px-6 py-12 text-center text-stone-500">Nothing here yet.</div>
@@ -141,6 +191,8 @@ export function LinkBoard({
               </div>
             );
           }
+          const voters = votersByItem.get(item.id) ?? [];
+          const upvoted = voters.includes(userId);
           const price = kind === "housing" ? priceOf(item) : null;
           const nights = item.nights ?? tripNights;
           const cost = price && priceBreakdown(price, nights, voterCount);
@@ -245,7 +297,23 @@ export function LinkBoard({
                 {item.notes && <p className="whitespace-pre-line text-sm text-stone-600">{item.notes}</p>}
                 <div className="mt-auto flex items-center gap-2 pt-2 text-xs text-stone-500">
                   <Avatar profile={adder} size={20} />
-                  Added by {item.added_by === userId ? "you" : displayName(adder)}
+                  <span className="min-w-0 truncate">
+                    Added by {item.added_by === userId ? "you" : displayName(adder)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => toggleUpvote(item)}
+                    aria-pressed={upvoted}
+                    aria-label={`Upvote ${item.name}, ${voters.length} so far`}
+                    title={
+                      voters.length
+                        ? `Upvoted by ${voters.map((id) => (id === userId ? "you" : displayName(profileById.get(id)))).join(", ")}`
+                        : "Be the first to upvote"
+                    }
+                    className={`btn ml-auto shrink-0 px-3 py-1.5 tabular-nums ${upvoted ? "btn-primary" : "btn-secondary"}`}
+                  >
+                    <span aria-hidden>▲</span> {voters.length}
+                  </button>
                 </div>
               </div>
             </article>

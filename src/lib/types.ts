@@ -69,6 +69,9 @@ export type LinkItem = {
   nights?: number | null;
 };
 
+/** One person's upvote on a place or a stay */
+export type Upvote = { item_id: string; user_id: string };
+
 export type LinkPreview = {
   url: string;
   title: string | null;

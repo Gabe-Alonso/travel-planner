@@ -6,7 +6,7 @@ A Next.js + Supabase web app for planning group trips:
 - **Home page** lists your trips. Anyone can create a trip, and the creator becomes the trip's **👑 Group Leader**.
 - **Invite links**: share `/invite/<code>` and anyone who opens it and signs in joins the trip.
 - **Vote** on the destination. As you type a city name, a dropdown suggests matches (Open-Meteo geocoding), and each option gets a Wikipedia photo. Voters' profile pictures appear next to the option they picked, and each person gets a leader-set number of votes (1–10) to spread across options, and a countdown runs to the leader's deadline. When the timer ends, the option with the most votes wins automatically; if there's a tie, the leader picks.
-- **Places** to go and **Housing** options: paste a link (Airbnb, Booking.com, a hotel site, Google Maps…) and the app pulls in the listing's thumbnail and title. Click a card to open the listing.
+- **Places** to go and **Housing** options: paste a link (Airbnb, Booking.com, a hotel site, Google Maps…) and the app pulls in the listing's thumbnail and title. Click a card to open the listing. Members can upvote each listing once, and the most upvoted come first.
 - **Settings** (Group Leaders only): edit trip details, set or extend the voting deadline, override the chosen destination or reopen voting, promote/demote/remove members, reset the invite link, and delete the trip.
 - Votes and lists update live (Supabase Realtime).
 

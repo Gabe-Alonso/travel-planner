@@ -2,16 +2,17 @@ import Link from "next/link";
 import { getDecidedDestination, getTripContext } from "@/lib/data";
 import { LinkBoard } from "@/components/LinkBoard";
 import { placeLabel } from "@/lib/utils";
-import type { LinkItem } from "@/lib/types";
+import type { LinkItem, Upvote } from "@/lib/types";
 
 export const metadata = { title: "Places – Wayfarers" };
 
 export default async function PlacesPage({ params }: PageProps<"/trips/[tripId]/places">) {
   const { tripId } = await params;
   const { supabase, user, trip, members, isLeader } = await getTripContext(tripId);
-  const [destination, { data: items }] = await Promise.all([
+  const [destination, { data: items }, { data: upvotes }] = await Promise.all([
     getDecidedDestination(tripId, trip.decided_destination_id),
     supabase.from("places").select("*").eq("trip_id", tripId).order("created_at", { ascending: false }),
+    supabase.from("place_upvotes").select("item_id, user_id").eq("trip_id", tripId),
   ]);
 
   return (
@@ -38,6 +39,7 @@ export default async function PlacesPage({ params }: PageProps<"/trips/[tripId]/
         isLeader={isLeader}
         members={members}
         items={(items ?? []) as LinkItem[]}
+        upvotes={(upvotes ?? []) as Upvote[]}
         destinationLabel={destination ? placeLabel(destination) : null}
       />
     </div>
