@@ -23,9 +23,7 @@ type TripCard = {
 
 export default async function HomePage() {
   const { supabase, user } = await requireUser();
-  const profile = await getMyProfile();
-
-  const { data } = await supabase
+  const tripsQuery = supabase
     .from("trips")
     .select(
       `id, name, description, start_date, end_date, vote_deadline, created_at,
@@ -33,6 +31,7 @@ export default async function HomePage() {
        trip_members(role, user_id, profile:profiles(id, display_name, avatar_url))`,
     )
     .order("created_at", { ascending: false });
+  const [profile, { data }] = await Promise.all([getMyProfile(), tripsQuery]);
 
   const trips = (data ?? []) as unknown as TripCard[];
   const firstName = profile.display_name?.split(" ")[0];

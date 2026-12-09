@@ -29,12 +29,14 @@ export async function createClient() {
   );
 }
 
-/** Returns the signed-in user, or redirects to the login page. Deduped per request. */
+/**
+ * Returns the signed-in user, or redirects to the login page. Deduped per request.
+ * getClaims() checks the session's signature here instead of asking Supabase over the network.
+ */
 export const requireUser = cache(async () => {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-  return { supabase, user };
+  const { data } = await supabase.auth.getClaims();
+  if (!data) redirect("/login");
+  const { sub, email, user_metadata, app_metadata } = data.claims;
+  return { supabase, user: { id: sub, email, user_metadata, app_metadata } };
 });

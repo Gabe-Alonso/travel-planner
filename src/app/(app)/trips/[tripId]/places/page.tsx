@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { getDecidedDestination, getTripContext } from "@/lib/data";
+import { getTripContext } from "@/lib/data";
+import { requireUser } from "@/lib/supabase/server";
 import { LinkBoard } from "@/components/LinkBoard";
 import { placeLabel } from "@/lib/utils";
 import type { LinkItem, Upvote } from "@/lib/types";
@@ -8,9 +9,10 @@ export const metadata = { title: "Places – Wayfarers" };
 
 export default async function PlacesPage({ params }: PageProps<"/trips/[tripId]/places">) {
   const { tripId } = await params;
-  const { supabase, user, trip, members, isLeader } = await getTripContext(tripId);
-  const [destination, { data: items }, { data: upvotes }] = await Promise.all([
-    getDecidedDestination(tripId, trip.decided_destination_id),
+  const { supabase } = await requireUser();
+  // Start everything at once; row-level security means non-members get nothing back
+  const [{ user, destination, members, isLeader }, { data: items }, { data: upvotes }] = await Promise.all([
+    getTripContext(tripId),
     supabase.from("places").select("*").eq("trip_id", tripId).order("created_at", { ascending: false }),
     supabase.from("place_upvotes").select("item_id, user_id").eq("trip_id", tripId),
   ]);

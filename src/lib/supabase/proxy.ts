@@ -57,15 +57,15 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  // Do not put code between createServerClient and getUser(): it refreshes the session.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Do not put code between createServerClient and getClaims(): it refreshes the session.
+  // The signature is verified locally, so this only hits the network when a refresh is due.
+  const { data } = await supabase.auth.getClaims();
+  const signedIn = !!data;
 
   const { pathname, search } = request.nextUrl;
   const isPublic = PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"));
 
-  if (!user && !isPublic && !pathname.startsWith("/api")) {
+  if (!signedIn && !isPublic && !pathname.startsWith("/api")) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = "";
@@ -75,7 +75,7 @@ export async function updateSession(request: NextRequest) {
     return redirect;
   }
 
-  if (user && pathname === "/login") {
+  if (signedIn && pathname === "/login") {
     const next = safeNext(request.nextUrl.searchParams.get("next"));
     return NextResponse.redirect(new URL(next, request.url));
   }

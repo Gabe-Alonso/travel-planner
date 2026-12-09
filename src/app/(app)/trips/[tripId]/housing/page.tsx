@@ -1,4 +1,5 @@
-import { getDecidedDestination, getTripContext } from "@/lib/data";
+import { getTripContext } from "@/lib/data";
+import { requireUser } from "@/lib/supabase/server";
 import { LinkBoard } from "@/components/LinkBoard";
 import { nightsBetween } from "@/lib/pricing";
 import { placeLabel } from "@/lib/utils";
@@ -8,9 +9,10 @@ export const metadata = { title: "Housing – Wayfarers" };
 
 export default async function HousingPage({ params }: PageProps<"/trips/[tripId]/housing">) {
   const { tripId } = await params;
-  const { supabase, user, trip, members, isLeader } = await getTripContext(tripId);
-  const [destination, { data: items }, { data: upvotes }, { data: votes }] = await Promise.all([
-    getDecidedDestination(tripId, trip.decided_destination_id),
+  const { supabase } = await requireUser();
+  // Start everything at once; row-level security means non-members get nothing back
+  const [{ user, trip, destination, members, isLeader }, { data: items }, { data: upvotes }, { data: votes }] = await Promise.all([
+    getTripContext(tripId),
     supabase.from("housing").select("*").eq("trip_id", tripId).order("created_at", { ascending: false }),
     supabase.from("housing_upvotes").select("item_id, user_id").eq("trip_id", tripId),
     supabase.from("votes").select("user_id").eq("trip_id", tripId),

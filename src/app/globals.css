@@ -86,6 +86,14 @@ body {
 .toast-in {
   animation: toast-in 180ms ease-out;
 }
+@keyframes skeleton-in {
+  from {
+    opacity: 0;
+  }
+}
+.skeleton-in {
+  animation: skeleton-in 150ms ease-out 120ms backwards;
+}
 @media (prefers-reduced-motion: reduce) {
   .toast-in {
     animation: none;

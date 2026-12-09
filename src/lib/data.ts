@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/supabase/server";
-import type { Member, Profile, Trip } from "@/lib/types";
+import type { Destination, Member, Profile, Trip } from "@/lib/types";
 
 export const getMyProfile = cache(async (): Promise<Profile> => {
   const { supabase, user } = await requireUser();
@@ -26,7 +26,11 @@ export const getTripContext = cache(async (tripId: string) => {
   const { supabase, user } = await requireUser();
 
   const [{ data: tripRow }, { data: memberRows }] = await Promise.all([
-    supabase.from("trips").select("*").eq("id", tripId).maybeSingle(),
+    supabase
+      .from("trips")
+      .select("*, decided:destinations!trips_decided_destination_fkey(*)")
+      .eq("id", tripId)
+      .maybeSingle(),
     supabase
       .from("trip_members")
       .select("trip_id, user_id, role, joined_at, profile:profiles(id, display_name, avatar_url, email)")
@@ -35,12 +39,18 @@ export const getTripContext = cache(async (tripId: string) => {
   ]);
   if (!tripRow) notFound();
 
-  const trip = tripRow as Trip;
+  const { decided, ...tripFields } = tripRow as Trip & { decided: Destination | null };
+  const trip: Trip = tripFields;
+  let destination = decided;
 
   // If the voting deadline has passed, lock in the winner.
   if (!trip.decided_destination_id && trip.vote_deadline && new Date(trip.vote_deadline) <= new Date()) {
-    const { data: decided } = await supabase.rpc("finalize_vote", { p_trip: tripId });
-    if (decided) trip.decided_destination_id = decided as string;
+    const { data: winnerId } = await supabase.rpc("finalize_vote", { p_trip: tripId });
+    if (winnerId) {
+      trip.decided_destination_id = winnerId as string;
+      const { data } = await supabase.from("destinations").select("*").eq("id", winnerId).maybeSingle();
+      destination = data;
+    }
   }
 
   const members = (memberRows ?? []) as unknown as Member[];
@@ -52,20 +62,10 @@ export const getTripContext = cache(async (tripId: string) => {
     supabase,
     user,
     trip,
+    /** The decided destination, or null while voting is still going */
+    destination,
     members,
     isLeader: me?.role === "leader",
     votingOpen,
   };
 });
-
-export async function getDecidedDestination(tripId: string, destinationId: string | null) {
-  if (!destinationId) return null;
-  const { supabase } = await requireUser();
-  const { data } = await supabase
-    .from("destinations")
-    .select("*")
-    .eq("trip_id", tripId)
-    .eq("id", destinationId)
-    .maybeSingle();
-  return data;
-}
