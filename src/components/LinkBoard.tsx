@@ -1,9 +1,10 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Avatar, displayName } from "@/components/Avatar";
 import { Thumb } from "@/components/Thumb";
+import { CURRENCIES, formatMoney, priceBreakdown, priceOf, type PriceBasis } from "@/lib/pricing";
 import { errorMessage, hostnameOf } from "@/lib/utils";
 import type { LinkItem, LinkPreview, Member } from "@/lib/types";
 
@@ -31,6 +32,8 @@ export function LinkBoard({
   members,
   items,
   destinationLabel,
+  tripNights = null,
+  voterCount = 0,
 }: {
   kind: Kind;
   tripId: string;
@@ -39,9 +42,14 @@ export function LinkBoard({
   members: Member[];
   items: LinkItem[];
   destinationLabel: string | null;
+  /** Housing only: nights between the trip's dates, used when a listing doesn't set its own */
+  tripNights?: number | null;
+  /** Housing only: how many people the total is split between */
+  voterCount?: number;
 }) {
   const router = useRouter();
   const [showForm, setShowForm] = useState(items.length === 0);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [filter, setFilter] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const profileById = useMemo(() => new Map(members.map((m) => [m.user_id, m.profile])), [members]);
@@ -92,11 +100,12 @@ export function LinkBoard({
       </div>
 
       {showForm && (
-        <AddLinkForm
+        <LinkForm
           kind={kind}
           tripId={tripId}
           userId={userId}
           destinationLabel={destinationLabel}
+          tripNights={tripNights}
           onDone={() => {
             setShowForm(false);
             router.refresh();
@@ -113,6 +122,33 @@ export function LinkBoard({
 
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {shown.map((item) => {
+          if (item.id === editingId) {
+            return (
+              <div key={item.id} className="sm:col-span-2 lg:col-span-3">
+                <LinkForm
+                  kind={kind}
+                  tripId={tripId}
+                  userId={userId}
+                  destinationLabel={destinationLabel}
+                  tripNights={tripNights}
+                  item={item}
+                  onDone={() => {
+                    setEditingId(null);
+                    router.refresh();
+                  }}
+                  onCancel={() => setEditingId(null)}
+                />
+              </div>
+            );
+          }
+          const price = kind === "housing" ? priceOf(item) : null;
+          const nights = item.nights ?? tripNights;
+          const cost = price && priceBreakdown(price, nights, voterCount);
+          const badge = !price || !cost
+            ? item.price
+            : cost.perNight != null
+              ? `${formatMoney(cost.perNight, price.currency)} / night`
+              : `${formatMoney(price.amount, price.currency)} total`;
           const href = item.url ?? (kind === "places" ? mapsUrl(item.name, destinationLabel) : null);
           const adder = profileById.get(item.added_by ?? "");
           const canEdit = item.added_by === userId || isLeader;
@@ -136,9 +172,9 @@ export function LinkBoard({
                     Open ↗
                   </span>
                 )}
-                {item.price && (
+                {badge && (
                   <span className="absolute left-2 top-2 rounded-full bg-surface/95 px-2.5 py-0.5 text-sm font-semibold text-stone-900 shadow">
-                    {item.price}
+                    {badge}
                   </span>
                 )}
               </a>
@@ -156,17 +192,55 @@ export function LinkBoard({
                     {site && <p className="truncate text-xs text-stone-500">{site}</p>}
                   </div>
                   {canEdit && (
-                    <button
-                      onClick={() => remove(item)}
-                      className="btn btn-ghost -mr-2 -mt-1 px-2 py-1 text-stone-400 hover:text-red-600"
-                      title="Remove"
-                    >
-                      ✕
-                    </button>
+                    <div className="-mr-2 -mt-1 flex shrink-0">
+                      <button
+                        onClick={() => setEditingId(item.id)}
+                        className="btn btn-ghost px-2 py-1 text-stone-500"
+                        aria-label={`Edit ${item.name}`}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => remove(item)}
+                        className="btn btn-ghost px-2 py-1 text-stone-400 hover:text-red-600"
+                        title="Remove"
+                        aria-label={`Remove ${item.name}`}
+                      >
+                        ✕
+                      </button>
+                    </div>
                   )}
                 </div>
                 {item.category && (
                   <span className="w-fit rounded-full bg-brand-50 px-2 py-0.5 text-xs text-brand-800">{item.category}</span>
+                )}
+                {price && cost && (
+                  <dl className="grid grid-cols-2 gap-3 rounded-xl bg-stone-100 px-3 py-2">
+                    <div>
+                      <dt className="text-xs text-stone-500">Total</dt>
+                      <dd className="font-semibold tabular-nums text-stone-900">
+                        {cost.total != null ? formatMoney(cost.total, price.currency) : "—"}
+                      </dd>
+                      <dd className="text-xs text-stone-500">
+                        {nights
+                          ? `${nights} ${nights === 1 ? "night" : "nights"}`
+                          : cost.total != null
+                            ? "whole stay"
+                            : "Needs trip dates or nights"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-stone-500">Per person</dt>
+                      <dd className="font-semibold tabular-nums text-stone-900">
+                        {cost.perPerson != null ? formatMoney(cost.perPerson, price.currency) : "—"}
+                      </dd>
+                      <dd className="text-xs text-stone-500">
+                        {voterCount === 0
+                          ? "No one has voted yet"
+                          : `${voterCount} ${voterCount === 1 ? "person" : "people"} voted`}
+                      </dd>
+                    </div>
+                  </dl>
                 )}
                 {item.notes && <p className="whitespace-pre-line text-sm text-stone-600">{item.notes}</p>}
                 <div className="mt-auto flex items-center gap-2 pt-2 text-xs text-stone-500">
@@ -182,11 +256,14 @@ export function LinkBoard({
   );
 }
 
-function AddLinkForm({
+/** Adds a new entry, or edits `item` when one is given. */
+function LinkForm({
   kind,
   tripId,
   userId,
   destinationLabel,
+  tripNights,
+  item,
   onDone,
   onCancel,
 }: {
@@ -194,18 +271,27 @@ function AddLinkForm({
   tripId: string;
   userId: string;
   destinationLabel: string | null;
+  tripNights: number | null;
+  item?: LinkItem;
   onDone: () => void;
   onCancel?: () => void;
 }) {
-  const [url, setUrl] = useState("");
-  const [name, setName] = useState("");
-  const [imageUrl, setImageUrl] = useState("");
-  const [siteName, setSiteName] = useState("");
-  const [category, setCategory] = useState(kind === "places" ? PLACE_CATEGORIES[0] : "");
-  const [price, setPrice] = useState("");
-  const [notes, setNotes] = useState("");
+  const fieldId = useId();
+  const [url, setUrl] = useState(item?.url ?? "");
+  const [name, setName] = useState(item?.name ?? "");
+  const [imageUrl, setImageUrl] = useState(item?.image_url ?? "");
+  const [siteName, setSiteName] = useState(item?.site_name ?? "");
+  const [category, setCategory] = useState(item ? (item.category ?? "") : PLACE_CATEGORIES[0]);
+  const [notes, setNotes] = useState(item?.notes ?? "");
+  const savedPrice = item ? priceOf(item) : null;
+  const [amount, setAmount] = useState(savedPrice ? String(savedPrice.amount) : "");
+  const [basis, setBasis] = useState<PriceBasis>(savedPrice?.basis ?? "night");
+  const [currency, setCurrency] = useState(savedPrice?.currency ?? "USD");
+  const [nights, setNights] = useState(item?.nights ? String(item.nights) : "");
+  // A price written in a way we couldn't interpret; kept unless a new amount is entered
+  const unreadablePrice = item && !savedPrice ? item.price : null;
   const [loadingPreview, setLoadingPreview] = useState(false);
-  const [previewedUrl, setPreviewedUrl] = useState<string | null>(null);
+  const [previewedUrl, setPreviewedUrl] = useState<string | null>(item?.url ?? null);
   const [previewMsg, setPreviewMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -216,9 +302,9 @@ function AddLinkForm({
     return /^https?:\/\//i.test(v) ? v : `https://${v}`;
   }
 
-  async function fetchPreview(raw: string) {
+  async function fetchPreview(raw: string, force = false) {
     const target = normalizeUrl(raw);
-    if (!target || target === previewedUrl) return;
+    if (!target || (target === previewedUrl && !force)) return;
     try {
       new URL(target);
     } catch {
@@ -233,8 +319,8 @@ function AddLinkForm({
       if (!res.ok) throw new Error(data.error ?? "Preview failed");
       if (data.title) setName((n) => n || cleanTitle(data.title!));
       if (data.image) setImageUrl(data.image);
-      if (data.siteName) setSiteName(data.siteName);
-      if (!data.image) setPreviewMsg("Couldn't grab a picture from that site — you can paste an image URL below.");
+      setSiteName(data.siteName ?? "");
+      if (!data.image) setPreviewMsg("That site wouldn't share a picture. Right-click a photo on the listing, choose “Copy image address”, and paste it below.");
     } catch {
       setPreviewMsg("Couldn't load a preview for that link — you can still fill things in manually.");
     } finally {
@@ -257,21 +343,32 @@ function AddLinkForm({
     }
 
     const row: Record<string, unknown> = {
-      trip_id: tripId,
       name: name.trim(),
       url: finalUrl,
       image_url: image,
       site_name: siteName.trim() || null,
       notes: notes.trim() || null,
-      added_by: userId,
     };
     if (kind === "places") row.category = category || null;
-    if (kind === "housing") row.price = price.trim() || null;
+    if (kind === "housing") {
+      row.price_amount = amount ? Number(amount) : null;
+      row.price_basis = basis;
+      row.currency = currency;
+      row.nights = nights ? Number(nights) : null;
+      row.price = amount ? null : (unreadablePrice ?? null);
+    }
 
-    const { error } = await createClient().from(kind).insert(row);
+    const table = createClient().from(kind);
+    const { error } = item
+      ? await table.update(row).eq("id", item.id).select("id").single()
+      : await table.insert({ ...row, trip_id: tripId, added_by: userId });
     setBusy(false);
     if (error) {
-      setError(errorMessage(error));
+      setError(
+        error.code === "PGRST204"
+          ? "The database needs a quick update first: run supabase/migrations/003_housing_pricing.sql in Supabase, then save again."
+          : errorMessage(error),
+      );
       return;
     }
     onDone();
@@ -281,11 +378,11 @@ function AddLinkForm({
     <form onSubmit={submit} className="card grid gap-5 p-5 md:grid-cols-[1fr_240px]">
       <div className="space-y-4">
         <div>
-          <label className="label" htmlFor="link-url">
+          <label className="label" htmlFor={`${fieldId}-url`}>
             {kind === "housing" ? "Listing link (Airbnb, Booking, hotel site…)" : "Link (optional — website, Google Maps, TripAdvisor…)"}
           </label>
           <input
-            id="link-url"
+            id={`${fieldId}-url`}
             className="input"
             value={url}
             required={kind === "housing"}
@@ -297,13 +394,25 @@ function AddLinkForm({
             }}
             placeholder="https://www.airbnb.com/rooms/…"
           />
-          {loadingPreview && <p className="mt-1 text-xs text-stone-500">Fetching preview…</p>}
+          {loadingPreview ? (
+            <p className="mt-1 text-xs text-stone-500">Fetching preview…</p>
+          ) : (
+            url.trim() && (
+              <button
+                type="button"
+                className="mt-1 text-xs font-medium text-brand-700 hover:underline"
+                onClick={() => fetchPreview(url, true)}
+              >
+                Get photo from link
+              </button>
+            )
+          )}
           {previewMsg && <p className="mt-1 text-xs text-amber-700">{previewMsg}</p>}
         </div>
         <div>
-          <label className="label" htmlFor="link-name">Name</label>
+          <label className="label" htmlFor={`${fieldId}-name`}>Name</label>
           <input
-            id="link-name"
+            id={`${fieldId}-name`}
             className="input"
             required
             value={name}
@@ -314,28 +423,83 @@ function AddLinkForm({
         <div className="grid gap-4 sm:grid-cols-2">
           {kind === "places" ? (
             <div>
-              <label className="label" htmlFor="link-cat">Category</label>
-              <select id="link-cat" className="input" value={category} onChange={(e) => setCategory(e.target.value)}>
+              <label className="label" htmlFor={`${fieldId}-cat`}>Category</label>
+              <select id={`${fieldId}-cat`} className="input" value={category} onChange={(e) => setCategory(e.target.value)}>
+                {!category && <option value="">No category</option>}
                 {PLACE_CATEGORIES.map((c) => (
                   <option key={c}>{c}</option>
                 ))}
               </select>
             </div>
           ) : (
-            <div>
-              <label className="label" htmlFor="link-price">Price</label>
-              <input id="link-price" className="input" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="$180 / night" />
+            <div className="sm:col-span-2">
+              <div className="flex flex-wrap gap-3">
+                <div className="min-w-28 flex-1">
+                  <label className="label" htmlFor={`${fieldId}-price`}>Price</label>
+                  <input
+                    id={`${fieldId}-price`}
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    className="input"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    placeholder="180"
+                  />
+                </div>
+                <div>
+                  <label className="label" htmlFor={`${fieldId}-currency`}>Currency</label>
+                  <select id={`${fieldId}-currency`} className="input" value={currency} onChange={(e) => setCurrency(e.target.value)}>
+                    {CURRENCIES.map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="label" htmlFor={`${fieldId}-basis`}>Price is for</label>
+                  <select
+                    id={`${fieldId}-basis`}
+                    className="input"
+                    value={basis}
+                    onChange={(e) => setBasis(e.target.value as PriceBasis)}
+                  >
+                    <option value="night">One night</option>
+                    <option value="total">The whole stay</option>
+                  </select>
+                </div>
+                <div className="w-28">
+                  <label className="label" htmlFor={`${fieldId}-nights`}>Nights</label>
+                  <input
+                    id={`${fieldId}-nights`}
+                    type="number"
+                    min="1"
+                    max="365"
+                    step="1"
+                    className="input"
+                    value={nights}
+                    onChange={(e) => setNights(e.target.value)}
+                    placeholder={tripNights ? String(tripNights) : "5"}
+                  />
+                </div>
+              </div>
+              <p className="mt-1 text-xs text-stone-500">
+                {unreadablePrice && !amount ? `Currently written as “${unreadablePrice}”. ` : ""}
+                {tripNights
+                  ? `Leave nights empty to use the trip dates (${tripNights} ${tripNights === 1 ? "night" : "nights"}).`
+                  : "The trip has no dates yet, so fill in nights to see the total."}
+              </p>
             </div>
           )}
-          <div>
-            <label className="label" htmlFor="link-img">Image URL</label>
-            <input id="link-img" className="input" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="Filled in from the link" />
+          <div className={kind === "housing" ? "sm:col-span-2" : undefined}>
+            <label className="label" htmlFor={`${fieldId}-img`}>Image URL</label>
+            <input id={`${fieldId}-img`} className="input" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="Filled in from the link" />
           </div>
         </div>
         <div>
-          <label className="label" htmlFor="link-notes">Notes</label>
+          <label className="label" htmlFor={`${fieldId}-notes`}>Notes</label>
           <textarea
-            id="link-notes"
+            id={`${fieldId}-notes`}
             className="input min-h-16"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
@@ -345,7 +509,7 @@ function AddLinkForm({
         {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         <div className="flex gap-2">
           <button type="submit" className="btn btn-primary" disabled={busy || loadingPreview || !name.trim()}>
-            {busy ? "Saving…" : `Add ${kind === "places" ? "place" : "stay"}`}
+            {busy ? "Saving…" : item ? "Save changes" : `Add ${kind === "places" ? "place" : "stay"}`}
           </button>
           {onCancel && (
             <button type="button" className="btn btn-ghost" onClick={onCancel}>

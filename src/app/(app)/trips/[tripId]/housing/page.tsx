@@ -1,5 +1,6 @@
 import { getDecidedDestination, getTripContext } from "@/lib/data";
 import { LinkBoard } from "@/components/LinkBoard";
+import { nightsBetween } from "@/lib/pricing";
 import { placeLabel } from "@/lib/utils";
 import type { LinkItem } from "@/lib/types";
 
@@ -8,10 +9,14 @@ export const metadata = { title: "Housing – Wayfarers" };
 export default async function HousingPage({ params }: PageProps<"/trips/[tripId]/housing">) {
   const { tripId } = await params;
   const { supabase, user, trip, members, isLeader } = await getTripContext(tripId);
-  const [destination, { data: items }] = await Promise.all([
+  const [destination, { data: items }, { data: votes }] = await Promise.all([
     getDecidedDestination(tripId, trip.decided_destination_id),
     supabase.from("housing").select("*").eq("trip_id", tripId).order("created_at", { ascending: false }),
+    supabase.from("votes").select("user_id").eq("trip_id", tripId),
   ]);
+  // People who voted and are still on the trip (someone can have several votes)
+  const voters = new Set((votes ?? []).map((v) => v.user_id));
+  const voterCount = members.filter((m) => voters.has(m.user_id)).length;
 
   return (
     <div className="space-y-6">
@@ -20,7 +25,8 @@ export default async function HousingPage({ params }: PageProps<"/trips/[tripId]
           {destination ? `Places to stay in ${destination.name}` : "Places to stay"}
         </h2>
         <p className="text-stone-600">
-          Paste an Airbnb, Booking.com, Vrbo or hotel link — we&apos;ll grab the photo and title automatically.
+          Paste a listing link and we&apos;ll grab the photo and title when the site allows it. Costs per person are
+          split between everyone who has voted.
         </p>
       </div>
       <LinkBoard
@@ -31,6 +37,8 @@ export default async function HousingPage({ params }: PageProps<"/trips/[tripId]
         members={members}
         items={(items ?? []) as LinkItem[]}
         destinationLabel={destination ? placeLabel(destination) : null}
+        tripNights={nightsBetween(trip.start_date, trip.end_date)}
+        voterCount={voterCount}
       />
     </div>
   );

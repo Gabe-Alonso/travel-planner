@@ -60,7 +60,13 @@ export type LinkItem = {
   added_by: string | null;
   created_at: string;
   category?: string | null;
+  /** Free-text price from before prices were structured */
   price?: string | null;
+  price_amount?: number | null;
+  price_basis?: "night" | "total";
+  currency?: string;
+  /** Overrides the trip's own length; null means use the trip dates */
+  nights?: number | null;
 };
 
 export type LinkPreview = {
