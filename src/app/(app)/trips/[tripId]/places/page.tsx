@@ -11,7 +11,7 @@ export default async function PlacesPage({ params }: PageProps<"/trips/[tripId]/
   const { tripId } = await params;
   const { supabase } = await requireUser();
   // Start everything at once; row-level security means non-members get nothing back
-  const [{ user, destination, members, isLeader }, { data: items }, { data: upvotes }] = await Promise.all([
+  const [{ user, trip, destination, members, isLeader }, { data: items }, { data: upvotes }] = await Promise.all([
     getTripContext(tripId),
     supabase.from("places").select("*").eq("trip_id", tripId).order("created_at", { ascending: false }),
     supabase.from("place_upvotes").select("item_id, user_id").eq("trip_id", tripId),
@@ -39,6 +39,7 @@ export default async function PlacesPage({ params }: PageProps<"/trips/[tripId]/
         tripId={tripId}
         userId={user.id}
         isLeader={isLeader}
+        membersCanEdit={trip.members_can_edit}
         members={members}
         items={(items ?? []) as LinkItem[]}
         upvotes={(upvotes ?? []) as Upvote[]}

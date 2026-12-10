@@ -32,6 +32,7 @@ export function LinkBoard({
   tripId,
   userId,
   isLeader,
+  membersCanEdit,
   members,
   items,
   upvotes,
@@ -43,6 +44,8 @@ export function LinkBoard({
   tripId: string;
   userId: string;
   isLeader: boolean;
+  /** Group Leader setting: everyone can edit, but removing is still up to the adder or a leader */
+  membersCanEdit: boolean;
   members: Member[];
   items: LinkItem[];
   upvotes: Upvote[];
@@ -202,7 +205,8 @@ export function LinkBoard({
               : `${formatMoney(price.amount, price.currency)} total`;
           const href = item.url ?? (kind === "places" ? mapsUrl(item.name, destinationLabel) : null);
           const adder = profileById.get(item.added_by ?? "");
-          const canEdit = item.added_by === userId || isLeader;
+          const canRemove = item.added_by === userId || isLeader;
+          const canEdit = canRemove || membersCanEdit;
           const site = item.site_name || hostnameOf(item.url) || (kind === "places" && !item.url ? "Google Maps" : null);
           return (
             <article key={item.id} className="card group flex flex-col overflow-hidden">
@@ -251,14 +255,16 @@ export function LinkBoard({
                       >
                         Edit
                       </button>
-                      <button
-                        onClick={() => remove(item)}
-                        className="btn btn-ghost px-2 py-1 text-stone-400 hover:text-red-600"
-                        title="Remove"
-                        aria-label={`Remove ${item.name}`}
-                      >
-                        ✕
-                      </button>
+                      {canRemove && (
+                        <button
+                          onClick={() => remove(item)}
+                          className="btn btn-ghost px-2 py-1 text-stone-400 hover:text-red-600"
+                          title="Remove"
+                          aria-label={`Remove ${item.name}`}
+                        >
+                          ✕
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -489,7 +495,9 @@ function LinkForm({
       setError(
         error.code === "PGRST204"
           ? "The database needs a quick update first: run supabase/migrations/003_housing_pricing.sql in Supabase, then save again."
-          : errorMessage(error),
+          : error.code === "PGRST116"
+            ? "That didn't save. The listing was removed, or you can no longer edit it."
+            : errorMessage(error),
       );
       return;
     }

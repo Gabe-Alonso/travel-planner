@@ -68,6 +68,23 @@ export function SettingsForm({
     );
   };
 
+  const membersCanEdit = trip.members_can_edit ?? false;
+  const toggleMembersCanEdit = () =>
+    run(
+      async () => {
+        const { error } = await supabase.from("trips").update({ members_can_edit: !membersCanEdit }).eq("id", trip.id);
+        return {
+          error:
+            error?.code === "PGRST204"
+              ? { message: "This needs a quick database update first: run supabase/migrations/005_members_can_edit.sql in Supabase." }
+              : error,
+        };
+      },
+      membersCanEdit
+        ? "Only the person who added a listing, or a Group Leader, can edit it now."
+        : "Everyone can now edit all places and housing.",
+    );
+
   async function run(fn: () => PromiseLike<{ error: unknown }>, success: string) {
     setBusy(true);
     setToast(null);
@@ -316,6 +333,36 @@ export function SettingsForm({
         {destinations.length === 0 && (
           <p className="mt-2 text-sm text-stone-500">No destinations have been suggested yet — add some on the Vote tab.</p>
         )}
+      </Section>
+
+      <Section title="✏️ Places and housing">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <p id="s-edit-label" className="font-medium text-stone-900">Let everyone edit all listings</p>
+            <p id="s-edit-desc" className="text-sm text-stone-500">
+              When off, only the person who added a listing or a Group Leader can edit it. Removing listings always works
+              that way.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={membersCanEdit}
+            aria-labelledby="s-edit-label"
+            aria-describedby="s-edit-desc"
+            disabled={busy}
+            onClick={toggleMembersCanEdit}
+            className={`relative h-7 w-12 shrink-0 cursor-pointer rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-50 ${
+              membersCanEdit ? "bg-brand-600" : "bg-stone-400"
+            }`}
+          >
+            <span
+              className={`absolute left-1 top-1 size-5 rounded-full bg-white shadow transition-transform ${
+                membersCanEdit ? "translate-x-5" : ""
+              }`}
+            />
+          </button>
+        </div>
       </Section>
 
       <Section title="👥 Crew" description="Group Leaders can change settings and manage the crew. You can have more than one.">

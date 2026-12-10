@@ -17,6 +17,8 @@ export type Trip = {
   vote_deadline: string | null;
   decided_destination_id: string | null;
   votes_per_person: number;
+  /** Group Leader setting: any member can edit any place or stay */
+  members_can_edit: boolean;
   created_by: string | null;
   created_at: string;
 };

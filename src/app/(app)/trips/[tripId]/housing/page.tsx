@@ -37,6 +37,7 @@ export default async function HousingPage({ params }: PageProps<"/trips/[tripId]
         tripId={tripId}
         userId={user.id}
         isLeader={isLeader}
+        membersCanEdit={trip.members_can_edit}
         members={members}
         items={(items ?? []) as LinkItem[]}
         upvotes={(upvotes ?? []) as Upvote[]}
